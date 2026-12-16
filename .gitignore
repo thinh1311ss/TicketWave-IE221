@@ -1,0 +1,35 @@
+# Local credentials and handoff material
+.env
+.env.*
+!.env.example
+*.private.md
+*.private.*
+*.pem
+*.key
+*.zip
+*.postman_environment.json
+TicketWave_Demo*.txt
+
+# Python and Django
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+*.sqlite3
+*.sqlite3-*
+*.log
+staticfiles/
+media/
+
+# Editors and local submissions
+.DS_Store
+.idea/
+.vscode/
+*.docx
+*.pptx
+*.pdf
+*.mp4
+~$*
