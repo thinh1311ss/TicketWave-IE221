@@ -1,0 +1,189 @@
+from collections import defaultdict
+from datetime import timedelta
+from time import sleep
+
+from django.conf import settings
+from django.db import OperationalError, transaction
+from django.db.models import F
+from django.utils import timezone
+
+from apps.common.exceptions import BusinessError, OutOfStock, is_database_locked
+from apps.events.models import Event, TicketType
+from apps.orders.models import Order, OrderItem, Coupon
+from apps.users.models import User
+
+from .pricing import PricingEngine
+
+
+class OrderService:
+
+    @staticmethod
+    def _merge_items(items):
+        """Combine repeated ticket types and enforce the order limit."""
+        merged = defaultdict(int)
+        for it in items:
+            qty = int(it['quantity'])
+            if qty <= 0:
+                raise BusinessError('INVALID_QTY')
+            merged[int(it['ticket_type'])] += qty
+        if not merged:
+            raise BusinessError('EMPTY_ORDER')
+        if sum(merged.values()) > settings.MAX_TICKETS_PER_ORDER:
+            raise BusinessError('TOO_MANY_TICKETS')
+        return dict(merged)
+
+    @classmethod
+    def create_order(cls, user, items, coupon_code=None):
+        merged = cls._merge_items(items)
+
+        # Retry only after rollback.
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            try:
+                # Commit expired holds separately from the new order.
+                cls.release_expired()
+                return cls._create_order_atomic(user, merged, coupon_code)
+            except OperationalError as error:
+                if not is_database_locked(error) or attempt == max_attempts:
+                    raise
+                sleep(0.05 * attempt)
+
+    @classmethod
+    @transaction.atomic
+    def _create_order_atomic(cls, user, merged, coupon_code):
+        now = timezone.now()
+
+        ticket_types = TicketType.objects.select_related('event').in_bulk(merged.keys())
+        if len(ticket_types) != len(merged):
+            raise BusinessError('Invalid ticket type.')
+
+        event_ids = {tt.event_id for tt in ticket_types.values()}
+        if len(event_ids) != 1:
+            raise BusinessError('All tickets must belong to the same event.')
+
+        event = next(iter(ticket_types.values())).event
+        if event.status != Event.Status.PUBLISHED:
+            raise BusinessError('The event is not published.')
+        if event.sale_date > now:
+            raise BusinessError('Ticket sales have not started yet.')
+        if event.start_date <= now:
+            raise BusinessError('The event has already started.')
+
+        # Check and reserve stock in one update per ticket type.
+        for tt_id in sorted(merged):
+            qty = merged[tt_id]
+            updated = TicketType.objects.filter(
+                pk=tt_id,
+                remaining_quantity__gte=qty,
+            ).update(remaining_quantity=F('remaining_quantity') - qty)
+            if not updated:
+                raise OutOfStock('NOT_ENOUGH_STOCK')
+
+        coupon = None
+        discount_percent = 0
+        if coupon_code:
+            updated = Coupon.objects.filter(
+                code=coupon_code,
+                is_active=True,
+                valid_from__lte=now,
+                valid_to__gte=now,
+                used_count__lt=F('max_uses'),
+            ).update(used_count=F('used_count') + 1)
+            if not updated:
+                raise BusinessError('INVALID_COUPON')
+            coupon = Coupon.objects.get(code=coupon_code)
+            discount_percent = coupon.discount_percent
+
+        ids = sorted(merged)
+        result = PricingEngine.calculate(
+            [(ticket_types[i].price, merged[i]) for i in ids], discount_percent
+        )
+
+        order = Order.objects.create(
+            user=user,
+            coupon=coupon,
+            subtotal=result['subtotal'],
+            discount_amount=result['discount_amount'],
+            total_amount=result['total_amount'],
+            expires_at=now + timedelta(minutes=settings.ORDER_HOLD_MINUTES),
+        )
+
+        # Preserve the price at booking time.
+        list_item = []
+        for i, line_total in zip(ids, result['lines_total']):
+            list_item.append(OrderItem(
+                order=order,
+                ticket_type=ticket_types[i],
+                quantity=merged[i],
+                unit_price=ticket_types[i].price,
+                line_total=line_total,
+            ))
+        OrderItem.objects.bulk_create(list_item)
+
+        return order
+
+    @classmethod
+    @transaction.atomic
+    def _release(cls, order_id, new_status):
+        # Only the first status change can release a hold.
+        pending = Order.objects.filter(pk=order_id, status=Order.Status.PENDING)
+        if new_status == Order.Status.EXPIRED:
+            pending = pending.filter(expires_at__lte=timezone.now())
+
+        updated = pending.update(status=new_status)
+        if not updated:
+            return False
+
+        order = Order.objects.get(pk=order_id)
+        for item in order.items.all():
+            TicketType.objects.filter(pk=item.ticket_type_id).update(
+                remaining_quantity=F('remaining_quantity') + item.quantity
+            )
+        if order.coupon_id:
+            Coupon.objects.filter(pk=order.coupon_id, used_count__gt=0).update(
+                used_count=F('used_count') - 1
+            )
+
+        return True
+
+    @classmethod
+    @transaction.atomic
+    def cancel_pending(cls, order_id):
+        """Cancel an active hold or mark it as expired."""
+        pending = Order.objects.select_for_update().filter(
+            pk=order_id, status=Order.Status.PENDING
+        ).first()
+        if pending is None:
+            return False
+        if pending.expires_at <= timezone.now():
+            cls._release(order_id, Order.Status.EXPIRED)
+            return False
+        return cls._release(order_id, Order.Status.CANCELLED)
+
+    @classmethod
+    def cancel_order(cls, order, user):
+        if order.user_id != user.id and user.role != User.Role.ADMIN:
+            raise BusinessError('UNAUTHORIZED')
+        if not cls.cancel_pending(order.pk):
+            raise BusinessError('CANCEL_FAILED')
+        order.refresh_from_db()
+        return order
+
+    @classmethod
+    def release_expired(cls):
+        """Release overdue holds and return the number released."""
+        now = timezone.now()
+
+        expired_order_ids = list(
+            Order.objects.filter(
+                status=Order.Status.PENDING,
+                expires_at__lte=now,
+            ).values_list('id', flat=True)
+        )
+
+        released_count = 0
+        for order_id in expired_order_ids:
+            if cls._release(order_id, Order.Status.EXPIRED):
+                released_count += 1
+
+        return released_count
