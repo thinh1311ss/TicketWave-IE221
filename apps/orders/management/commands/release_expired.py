@@ -1,7 +1,9 @@
 from time import sleep
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import OperationalError
 
+from apps.common.exceptions import is_database_locked
 from apps.orders.services.order_service import OrderService
 
 
@@ -27,7 +29,16 @@ class Command(BaseCommand):
 
         try:
             while True:
-                count = OrderService.release_expired()
+                try:
+                    count = OrderService.release_expired()
+                except OperationalError as error:
+                    if interval == 0 or not is_database_locked(error):
+                        raise
+                    self.stderr.write(
+                        self.style.WARNING(f'Database is locked; retrying in {interval} seconds.')
+                    )
+                    sleep(interval)
+                    continue
                 if count or interval == 0:
                     self.stdout.write(self.style.SUCCESS(f'Released {count} expired order(s).'))
                 if interval == 0:

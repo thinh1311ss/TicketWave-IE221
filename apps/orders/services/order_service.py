@@ -1,5 +1,6 @@
 from collections import defaultdict
 from datetime import timedelta
+from decimal import Decimal
 from time import sleep
 
 from django.conf import settings
@@ -31,6 +32,17 @@ class OrderService:
         if sum(merged.values()) > settings.MAX_TICKETS_PER_ORDER:
             raise BusinessError('TOO_MANY_TICKETS')
         return dict(merged)
+
+    @staticmethod
+    def _validate_amount_limits(result):
+        """Ensure computed totals fit within the order and item DecimalFields."""
+        max_order_amount = (Decimal(10) ** Order._meta.get_field('subtotal').max_digits) - 1
+        max_line_amount = (Decimal(10) ** OrderItem._meta.get_field('line_total').max_digits) - 1
+        order_amounts = (result['subtotal'], result['discount_amount'], result['total_amount'])
+        if any(abs(amount) > max_order_amount for amount in order_amounts):
+            raise BusinessError('ORDER_TOTAL_TOO_LARGE')
+        if any(abs(line_total) > max_line_amount for line_total in result['lines_total']):
+            raise BusinessError('ORDER_TOTAL_TOO_LARGE')
 
     @classmethod
     def create_order(cls, user, items, coupon_code=None):
@@ -98,6 +110,7 @@ class OrderService:
         result = PricingEngine.calculate(
             [(ticket_types[i].price, merged[i]) for i in ids], discount_percent
         )
+        cls._validate_amount_limits(result)
 
         order = Order.objects.create(
             user=user,
