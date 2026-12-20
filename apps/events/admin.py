@@ -1,0 +1,105 @@
+from django import forms
+from django.contrib import admin
+from django.forms import BaseInlineFormSet
+
+from .inventory import (
+    remaining_after_resize,
+    validate_event_capacity,
+    validate_ticket_type,
+    validate_venue_capacity,
+)
+from .models import Venue, Artist, Event, TicketType
+
+
+class VenueForm(forms.ModelForm):
+    def clean_capacity(self):
+        capacity = self.cleaned_data['capacity']
+        validate_venue_capacity(self.instance, capacity)
+        return capacity
+
+
+class TicketQuantityForm(forms.ModelForm):
+    def clean_total_quantity(self):
+        total = self.cleaned_data['total_quantity']
+        self.instance.remaining_quantity = remaining_after_resize(self.instance, total)
+        return total
+
+
+class TicketTypeForm(TicketQuantityForm):
+    def clean(self):
+        data = super().clean()
+        event = data.get('event')
+        total = data.get('total_quantity')
+        if event is not None and total is not None:
+            validate_ticket_type(event, self.instance, total)
+        return data
+
+
+class TicketTypeInlineFormSet(BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        if any(self.errors) or not self.instance.venue_id:
+            return
+
+        # Count all edits before checking capacity.
+        quantities = {}
+        if self.instance.pk:
+            quantities = dict(self.instance.ticket_types.values_list('pk', 'total_quantity'))
+
+        added = 0
+        for form in self.forms:
+            data = form.cleaned_data
+            if data.get('DELETE'):
+                quantities.pop(form.instance.pk, None)
+            elif 'total_quantity' not in data:
+                continue
+            elif form.instance.pk:
+                quantities[form.instance.pk] = data['total_quantity']
+            elif form.has_changed():
+                added += data['total_quantity']
+
+        validate_event_capacity(self.instance.venue, sum(quantities.values()) + added)
+
+
+class TicketTypeInlines(admin.TabularInline):
+    model = TicketType
+    form = TicketQuantityForm
+    formset = TicketTypeInlineFormSet
+    readonly_fields = ('remaining_quantity',)
+    extra = 1
+
+
+@admin.register(Venue)
+class VenueAdmin(admin.ModelAdmin):
+    form = VenueForm
+    list_display = ('name', 'address', 'city', 'capacity')
+    list_filter = ('city', 'capacity')
+    search_fields = ('name', 'address', 'city')
+    ordering = ('name',)
+
+
+@admin.register(Artist)
+class ArtistAdmin(admin.ModelAdmin):
+    list_display = ('name',)
+    search_fields = ('name',)
+    ordering = ('name',)
+
+
+@admin.register(Event)
+class EventAdmin(admin.ModelAdmin):
+    list_display = ('title', 'venue', 'organizer', 'start_date','sale_date','status')
+    list_filter = ('status', 'venue', 'organizer')
+    search_fields = ('title', 'venue__name')
+    ordering = ('start_date',)
+    filter_horizontal = ('artists',)
+    inlines = [TicketTypeInlines]
+
+
+@admin.register(TicketType)
+class TicketTypeAdmin(admin.ModelAdmin):
+    form = TicketTypeForm
+    readonly_fields = ('remaining_quantity',)
+    list_display = ('event', 'name', 'price', 'remaining_quantity', 'total_quantity')
+    list_filter = ('event', 'price')
+    search_fields = ('event__title', 'name')
+    ordering = ('event__start_date',)
