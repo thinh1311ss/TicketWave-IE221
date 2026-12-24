@@ -36,8 +36,9 @@ class CouponSerializer(serializers.ModelSerializer):
 
 
 class OrderItemInputSerializer(serializers.Serializer):
-    ticket_type = serializers.IntegerField(min_value=1)
-    quantity = serializers.IntegerField(min_value=1)
+    # SQLite uses signed 64-bit integers.
+    ticket_type = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
+    quantity = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
 
 
 class CreateOrderSerializer(serializers.Serializer):
@@ -108,6 +109,6 @@ class RevenueStatSerializer(serializers.Serializer):
     paid_orders = serializers.IntegerField()
     tickets_sold = serializers.IntegerField()
     tickets_checked_in = serializers.IntegerField()
-    gross_revenue = serializers.DecimalField(max_digits=14, decimal_places=0)
-    total_discount = serializers.DecimalField(max_digits=14, decimal_places=0)
-    net_revenue = serializers.DecimalField(max_digits=14, decimal_places=0)
+    gross_revenue = serializers.DecimalField(max_digits=20, decimal_places=0)
+    total_discount = serializers.DecimalField(max_digits=20, decimal_places=0)
+    net_revenue = serializers.DecimalField(max_digits=20, decimal_places=0)

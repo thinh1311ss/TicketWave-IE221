@@ -19,6 +19,12 @@ class VenueForm(forms.ModelForm):
 
 
 class TicketQuantityForm(forms.ModelForm):
+    def clean_price(self):
+        price = self.cleaned_data['price']
+        if price is not None and price <= 0:
+            raise forms.ValidationError('The ticket price must be greater than zero.')
+        return price
+
     def clean_total_quantity(self):
         total = self.cleaned_data['total_quantity']
         self.instance.remaining_quantity = remaining_after_resize(self.instance, total)
