@@ -96,7 +96,7 @@ class EventSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         start = attrs.get('start_date', getattr(self.instance, 'start_date', None))
         sale = attrs.get('sale_date', getattr(self.instance, 'sale_date', None))
-        if start and sale and start < sale:
+        if start and sale and start <= sale:
             raise serializers.ValidationError('The sale date must be before the event starts.')
 
         if self.instance and 'venue' in attrs:

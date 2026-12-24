@@ -20,6 +20,14 @@ class TicketService:
         return Ticket.objects.bulk_create(tickets)
 
     @classmethod
+    def cancel_tickets_for_event(cls, event):
+        """Mark all remaining valid tickets for a cancelled event as cancelled."""
+        return Ticket.objects.filter(
+            order_item__ticket_type__event=event,
+            status=Ticket.Status.VALID,
+        ).update(status=Ticket.Status.CANCELLED)
+
+    @classmethod
     @transaction.atomic
     def check_in(cls, ticket_code, staff_user):
         """Mark a valid ticket as used exactly once."""
@@ -45,6 +53,9 @@ class TicketService:
 
         if event.status == Event.Status.CANCELLED:
             raise BusinessError('EVENT_CANCELLED')
+
+        if ticket.status == Ticket.Status.CANCELLED:
+            raise BusinessError('TICKET_CANCELLED')
 
         now = timezone.now()
         updated = Ticket.objects.filter(

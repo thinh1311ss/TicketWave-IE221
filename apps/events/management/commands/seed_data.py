@@ -100,7 +100,7 @@ class Command(BaseCommand):
 
     def already_seeded(self):
         demo_users = User.objects.filter(email__endswith='@demo.ticketwave.invalid')
-        if demo_users.filter(username='tw_admin').exists():
+        if demo_users.exists() and User.objects.filter(username='tw_admin').exists():
             return True
 
         codes = [row[0] for row in COUPONS]

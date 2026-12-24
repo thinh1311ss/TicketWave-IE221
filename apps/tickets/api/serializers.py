@@ -8,6 +8,7 @@ class TicketSerializer(serializers.ModelSerializer):
     ticket_type_name = serializers.CharField(source='order_item.ticket_type.name', read_only=True)
     event_id = serializers.IntegerField(source='order_item.ticket_type.event_id', read_only=True)
     event_title = serializers.CharField(source='order_item.ticket_type.event.title', read_only=True)
+    event_status = serializers.CharField(source='order_item.ticket_type.event.status', read_only=True)
     event_start_date = serializers.DateTimeField(
         source='order_item.ticket_type.event.start_date', read_only=True
     )
@@ -27,6 +28,7 @@ class TicketSerializer(serializers.ModelSerializer):
             'order_code',
             'event_id',
             'event_title',
+            'event_status',
             'event_start_date',
             'venue_name',
             'ticket_type_name',

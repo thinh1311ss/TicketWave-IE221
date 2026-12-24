@@ -16,12 +16,16 @@ class Coupon(models.Model):
     discount_percent = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(100)])
     valid_from = models.DateTimeField()
     valid_to = models.DateTimeField()
-    max_uses = models.PositiveIntegerField()
+    max_uses = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     used_count = models.PositiveIntegerField(default = 0)
     is_active = models.BooleanField(default = True)
 
     class Meta:
         constraints = [
+            models.CheckConstraint(
+                condition= Q(max_uses__gt = 0),
+                name = 'coupon_max_uses_gt_zero',
+            ),
             models.CheckConstraint(
                 condition= Q(used_count__lte = F('max_uses')),
                 name = 'coupon_used_lte_max',
@@ -30,8 +34,15 @@ class Coupon(models.Model):
 
     def clean(self):
         super().clean()
-        if self.max_uses is not None and self.max_uses < self.used_count:
-            raise ValidationError({'max_uses': 'The limit cannot be lower than the number of uses.'})
+        errors = {}
+        if self.valid_from and self.valid_to and self.valid_from >= self.valid_to:
+            errors['valid_to'] = 'valid_to must be after valid_from.'
+        if self.max_uses is not None and self.max_uses <= 0:
+            errors['max_uses'] = 'max_uses must be greater than zero.'
+        elif self.max_uses is not None and self.max_uses < self.used_count:
+            errors['max_uses'] = 'The limit cannot be lower than the number of uses.'
+        if errors:
+            raise ValidationError(errors)
 
     def __str__(self):
         return f'{self.code} - {self.discount_percent}%'

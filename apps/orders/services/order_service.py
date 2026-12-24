@@ -107,6 +107,8 @@ class OrderService:
             discount_percent = coupon.discount_percent
 
         ids = sorted(merged)
+        if any(ticket_types[i].price <= 0 for i in ids):
+            raise BusinessError('INVALID_TICKET_PRICE')
         result = PricingEngine.calculate(
             [(ticket_types[i].price, merged[i]) for i in ids], discount_percent
         )
