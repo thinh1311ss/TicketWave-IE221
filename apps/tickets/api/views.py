@@ -1,4 +1,4 @@
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiExample, extend_schema
 from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -11,6 +11,11 @@ from apps.tickets.services.ticket_service import TicketService
 from .serializers import CheckInSerializer, TicketSerializer
 
 
+@extend_schema(
+    tags=['Tickets'],
+    summary='Lấy danh sách vé của tôi',
+    description='Trả về các vé thuộc đơn hàng đã thanh toán của tài khoản đang đăng nhập.',
+)
 class MyTicketsView(generics.ListAPIView):
     """List the signed-in user's tickets and check-in codes."""
 
@@ -33,12 +38,25 @@ class MyTicketsView(generics.ListAPIView):
         )
 
 
+@extend_schema(tags=['Tickets'])
 class TicketCheckInView(APIView):
     """Check in a ticket using its TK code."""
 
     permission_classes = [IsOrganizer]
 
-    @extend_schema(request=CheckInSerializer, responses={200: TicketSerializer})
+    @extend_schema(
+        summary='Check-in vé bằng mã TK',
+        description='Organizer của sự kiện hoặc Admin quét mã TK để đánh dấu vé đã sử dụng (chỉ 1 lần). Dùng mã trả về ở tickets_issued sau khi thanh toán đơn.',
+        request=CheckInSerializer,
+        responses={200: TicketSerializer},
+        examples=[
+            OpenApiExample(
+                'Mã vé mẫu',
+                value={'code': 'TK012345ABCD'},
+                request_only=True,
+            ),
+        ],
+    )
     def post(self, request):
         serializer = CheckInSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

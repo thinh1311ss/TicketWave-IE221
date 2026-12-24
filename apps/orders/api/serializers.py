@@ -102,6 +102,18 @@ class OrderSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class PayOrderResponseSerializer(OrderSerializer):
+    tickets_issued = serializers.ListField(
+        child=serializers.CharField(),
+        read_only=True,
+        help_text='Danh sách mã vé TK vừa được phát hành.',
+    )
+
+    class Meta(OrderSerializer.Meta):
+        fields = OrderSerializer.Meta.fields + ('tickets_issued',)
+        read_only_fields = fields
+
+
 class RevenueStatSerializer(serializers.Serializer):
     event_id = serializers.IntegerField()
     event_title = serializers.CharField()

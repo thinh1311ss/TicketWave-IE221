@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Count, Sum
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiExample, extend_schema, extend_schema_view
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -23,11 +23,53 @@ from .serializers import (
     CouponSerializer,
     CreateOrderSerializer,
     OrderSerializer,
+    PayOrderResponseSerializer,
     PayOrderSerializer,
     RevenueStatSerializer,
 )
 
 
+@extend_schema(tags=['Coupons'])
+@extend_schema_view(
+    list=extend_schema(
+        summary='Lấy danh sách mã giảm giá',
+        description='Chỉ Admin.',
+    ),
+    create=extend_schema(
+        summary='Tạo mã giảm giá mới',
+        description='Chỉ Admin.',
+        examples=[
+            OpenApiExample(
+                'Coupon mẫu',
+                value={
+                    'code': 'DEMO10',
+                    'discount_percent': 10,
+                    'valid_from': '2026-12-01T00:00:00+07:00',
+                    'valid_to': '2027-06-30T23:59:59+07:00',
+                    'max_uses': 20,
+                    'is_active': True,
+                },
+                request_only=True,
+            ),
+        ],
+    ),
+    retrieve=extend_schema(
+        summary='Xem chi tiết mã giảm giá',
+        description='Chỉ Admin.',
+    ),
+    update=extend_schema(
+        summary='Cập nhật toàn bộ mã giảm giá',
+        description='Chỉ Admin. Giải phóng lượt giữ coupon hết hạn trước khi kiểm tra max_uses.',
+    ),
+    partial_update=extend_schema(
+        summary='Cập nhật một phần mã giảm giá',
+        description='Chỉ Admin. Giải phóng lượt giữ coupon hết hạn trước khi kiểm tra max_uses.',
+    ),
+    destroy=extend_schema(
+        summary='Xóa mã giảm giá',
+        description='Chỉ Admin. Trả 409 nếu mã đã được gắn với đơn hàng.',
+    ),
+)
 class CouponViewSet(RefreshHoldsMixin, viewsets.ModelViewSet):
     """Manage coupons as an administrator."""
 
@@ -42,6 +84,17 @@ class CouponViewSet(RefreshHoldsMixin, viewsets.ModelViewSet):
         return super().update(request, *args, **kwargs)
 
 
+@extend_schema(tags=['Orders'])
+@extend_schema_view(
+    list=extend_schema(
+        summary='Lấy danh sách đơn hàng',
+        description='Khách hàng chỉ thấy đơn của mình; Admin thấy tất cả đơn.',
+    ),
+    retrieve=extend_schema(
+        summary='Xem chi tiết đơn hàng',
+        description='Chủ đơn hoặc Admin.',
+    ),
+)
 class OrderViewSet(
     RefreshHoldsMixin,
     mixins.ListModelMixin,
@@ -68,7 +121,25 @@ class OrderViewSet(
             return qs
         return qs.filter(user=user)
 
-    @extend_schema(request=CreateOrderSerializer, responses={201: OrderSerializer})
+    @extend_schema(
+        summary='Tạo đơn giữ vé',
+        description='Giữ vé (và lượt coupon nếu có) trong thời gian chờ thanh toán (10 phút). Có thể thử với sự kiện đang mở bán (id 1–6) và mã TEST10 / VIP20 / NHAC15.',
+        request=CreateOrderSerializer,
+        responses={201: OrderSerializer},
+        examples=[
+            OpenApiExample(
+                'Đặt vé kèm coupon TEST10',
+                value={
+                    'items': [
+                        {'ticket_type': 1, 'quantity': 2},
+                        {'ticket_type': 3, 'quantity': 1},
+                    ],
+                    'coupon_code': 'TEST10',
+                },
+                request_only=True,
+            ),
+        ],
+    )
     def create(self, request, *args, **kwargs):
         input_serializer = CreateOrderSerializer(data=request.data)
         input_serializer.is_valid(raise_exception=True)
@@ -81,7 +152,19 @@ class OrderViewSet(
         order = self.get_queryset().get(pk=order.pk)
         return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
-    @extend_schema(request=PayOrderSerializer, responses={200: OrderSerializer})
+    @extend_schema(
+        summary='Thanh toán đơn hàng',
+        description='Chuyển đơn pending sang paid và phát hành mã vé TK cho từng vé đã mua.',
+        request=PayOrderSerializer,
+        responses={200: PayOrderResponseSerializer},
+        examples=[
+            OpenApiExample(
+                'Thanh toán chuyển khoản',
+                value={'payment_method': 'banking'},
+                request_only=True,
+            ),
+        ],
+    )
     @action(detail=True, methods=['post'], url_path='pay')
     def pay(self, request, pk=None):
         order = self.get_object()
@@ -98,7 +181,12 @@ class OrderViewSet(
         data['tickets_issued'] = [str(t.code) for t in tickets]
         return Response(data, status=status.HTTP_200_OK)
 
-    @extend_schema(request=None, responses={200: OrderSerializer})
+    @extend_schema(
+        summary='Hủy đơn chờ thanh toán',
+        description='Hủy đơn pending của chính mình (hoặc Admin) và hoàn lại tồn kho vé, lượt coupon.',
+        request=None,
+        responses={200: OrderSerializer},
+    )
     @action(detail=True, methods=['post'], url_path='cancel')
     def cancel(self, request, pk=None):
         order = self.get_object()
@@ -107,12 +195,15 @@ class OrderViewSet(
         return Response(OrderSerializer(order).data, status=status.HTTP_200_OK)
 
 
+@extend_schema(tags=['Stats'])
 class RevenueStatsView(APIView):
     """Report revenue and ticket counts by event."""
 
     permission_classes = [IsOrganizer]
 
     @extend_schema(
+        summary='Thống kê doanh thu theo sự kiện',
+        description='Organizer xem sự kiện của mình; Admin xem tất cả. Hỗ trợ lọc theo query param event.',
         parameters=[EventFilterSerializer],
         responses={200: RevenueStatSerializer(many=True)},
     )

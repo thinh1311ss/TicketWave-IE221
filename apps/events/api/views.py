@@ -1,6 +1,6 @@
 from django.db import transaction
 from django.db.models import Q
-from drf_spectacular.utils import extend_schema, extend_schema_view
+from drf_spectacular.utils import OpenApiExample, extend_schema, extend_schema_view
 from rest_framework import viewsets
 
 from apps.common.permissions import IsOrganizerOrReadOnly, IsAdminOrReadOnly, IsOwnerOrAdminOrReadOnly
@@ -37,18 +37,138 @@ class InventoryViewSet(viewsets.ModelViewSet):
         return super().update(request, *args, **kwargs)
 
 
+@extend_schema(tags=['Venues'])
+@extend_schema_view(
+    list=extend_schema(
+        summary='Lấy danh sách địa điểm',
+        description='Công khai.',
+    ),
+    create=extend_schema(
+        summary='Tạo địa điểm mới',
+        description='Chỉ Admin.',
+        examples=[
+            OpenApiExample(
+                'Địa điểm mẫu',
+                value={
+                    'name': 'Nhà hát Thử Nghiệm',
+                    'address': '1 đường Lê Lợi',
+                    'city': 'Thành phố Hồ Chí Minh',
+                    'capacity': 500,
+                },
+                request_only=True,
+            ),
+        ],
+    ),
+    retrieve=extend_schema(
+        summary='Xem chi tiết địa điểm',
+        description='Công khai.',
+    ),
+    update=extend_schema(
+        summary='Cập nhật toàn bộ địa điểm',
+        description='Chỉ Admin. Sức chứa mới phải đủ cho tổng vé của từng sự kiện.',
+    ),
+    partial_update=extend_schema(
+        summary='Cập nhật một phần địa điểm',
+        description='Chỉ Admin. Sức chứa mới phải đủ cho tổng vé của từng sự kiện.',
+    ),
+    destroy=extend_schema(
+        summary='Xóa địa điểm',
+        description='Chỉ Admin. Trả 409 nếu địa điểm đang có sự kiện sử dụng.',
+    ),
+)
 class VenueViewSet(InventoryViewSet):
     queryset = Venue.objects.all().order_by('name')
     serializer_class = VenueSerializer
     permission_classes = [IsAdminOrReadOnly]
 
 
+@extend_schema(tags=['Artists'])
+@extend_schema_view(
+    list=extend_schema(
+        summary='Lấy danh sách nghệ sĩ',
+        description='Công khai.',
+    ),
+    create=extend_schema(
+        summary='Tạo nghệ sĩ mới',
+        description='Chỉ Admin.',
+        examples=[
+            OpenApiExample(
+                'Nghệ sĩ mẫu',
+                value={
+                    'name': 'Ca sĩ Demo',
+                    'bio': 'Nghệ sĩ indie tham gia đêm nhạc thử nghiệm.',
+                    'avatar': 'https://example.com/avatar.jpg',
+                },
+                request_only=True,
+            ),
+        ],
+    ),
+    retrieve=extend_schema(
+        summary='Xem chi tiết nghệ sĩ',
+        description='Công khai.',
+    ),
+    update=extend_schema(
+        summary='Cập nhật toàn bộ nghệ sĩ',
+        description='Chỉ Admin.',
+    ),
+    partial_update=extend_schema(
+        summary='Cập nhật một phần nghệ sĩ',
+        description='Chỉ Admin.',
+    ),
+    destroy=extend_schema(
+        summary='Xóa nghệ sĩ',
+        description='Chỉ Admin.',
+    ),
+)
 class ArtistViewSet(viewsets.ModelViewSet):
     queryset = Artist.objects.all().order_by('name')
     serializer_class = ArtistSerializer
     permission_classes = [IsAdminOrReadOnly]
 
 
+@extend_schema(tags=['Events'])
+@extend_schema_view(
+    list=extend_schema(
+        summary='Lấy danh sách sự kiện',
+        description='Công khai chỉ thấy sự kiện Published; Organizer thấy thêm sự kiện của mình; Admin thấy tất cả.',
+    ),
+    create=extend_schema(
+        summary='Tạo sự kiện mới',
+        description='Organizer hoặc Admin. Tự động gán organizer là người tạo.',
+        examples=[
+            OpenApiExample(
+                'Sự kiện mẫu (Published)',
+                value={
+                    'venue': 1,
+                    'artists': [1, 2],
+                    'title': 'Đêm nhạc thử nghiệm Swagger',
+                    'description': 'Sự kiện mẫu để test CRUD API.',
+                    'poster': 'https://example.com/poster.jpg',
+                    'sale_date': '2026-12-20T09:00:00+07:00',
+                    'start_date': '2027-07-01T19:30:00+07:00',
+                    'status': 'Published',
+                },
+                request_only=True,
+            ),
+        ],
+    ),
+    retrieve=extend_schema(
+        summary='Xem chi tiết sự kiện',
+        description='Bao gồm danh sách hạng vé; giải phóng đơn hết hạn trước khi trả dữ liệu.',
+    ),
+    update=extend_schema(
+        summary='Cập nhật toàn bộ sự kiện',
+        description='Chủ sự kiện (Organizer) hoặc Admin.',
+    ),
+    partial_update=extend_schema(
+        summary='Cập nhật một phần sự kiện',
+        description='Chủ sự kiện (Organizer) hoặc Admin.',
+    ),
+    destroy=extend_schema(
+        summary='Xóa sự kiện',
+        description='Chủ sự kiện (Organizer) hoặc Admin. Trả 409 nếu sự kiện đã có đơn hàng.',
+    ),
+)
 class EventViewSet(RefreshHoldsMixin, InventoryViewSet):
     serializer_class = EventSerializer
     permission_classes = [IsOrganizerOrReadOnly, IsOwnerOrAdminOrReadOnly]
@@ -66,7 +186,46 @@ class EventViewSet(RefreshHoldsMixin, InventoryViewSet):
         serializer.save(organizer=self.request.user)
 
 
-@extend_schema_view(list=extend_schema(parameters=[EventFilterSerializer]))
+@extend_schema(tags=['Ticket Types'])
+@extend_schema_view(
+    list=extend_schema(
+        summary='Lấy danh sách hạng vé',
+        description='Hỗ trợ lọc theo query param event. Tự động giải phóng đơn hết hạn trước khi đọc.',
+        parameters=[EventFilterSerializer],
+    ),
+    create=extend_schema(
+        summary='Tạo hạng vé mới',
+        description='Chủ sự kiện (Organizer) hoặc Admin. Kiểm tra không vượt sức chứa địa điểm.',
+        examples=[
+            OpenApiExample(
+                'Hạng vé mẫu',
+                value={
+                    'name': 'SVIP Test',
+                    'event': 1,
+                    'price': 350000,
+                    'total_quantity': 20,
+                },
+                request_only=True,
+            ),
+        ],
+    ),
+    retrieve=extend_schema(
+        summary='Xem chi tiết hạng vé',
+        description='Giải phóng đơn hết hạn trước khi trả dữ liệu.',
+    ),
+    update=extend_schema(
+        summary='Cập nhật toàn bộ hạng vé',
+        description='Chủ sự kiện (Organizer) hoặc Admin. Giữ nguyên số vé đã bán/đang giữ khi đổi tổng số lượng.',
+    ),
+    partial_update=extend_schema(
+        summary='Cập nhật một phần hạng vé',
+        description='Chủ sự kiện (Organizer) hoặc Admin. Giữ nguyên số vé đã bán/đang giữ khi đổi tổng số lượng.',
+    ),
+    destroy=extend_schema(
+        summary='Xóa hạng vé',
+        description='Chủ sự kiện (Organizer) hoặc Admin. Trả 409 nếu hạng vé đã có đơn hàng.',
+    ),
+)
 class TicketTypeViewSet(RefreshHoldsMixin, InventoryViewSet):
     serializer_class = TicketTypeSerializer
     permission_classes = [IsOwnerOrAdminOrReadOnly, IsOrganizerOrReadOnly]
