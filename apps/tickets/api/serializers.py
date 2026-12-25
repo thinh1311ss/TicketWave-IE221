@@ -45,3 +45,8 @@ class CheckInSerializer(serializers.Serializer):
         help_text='Ticket code starting with TK followed by 10 uppercase hexadecimal digits.',
         error_messages={'invalid': 'Invalid ticket code. Expected a code such as TK012345ABCD.'},
     )
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict) and isinstance(data.get('code'), str):
+            data = {**data, 'code': data['code'].strip().upper()}
+        return super().to_internal_value(data)

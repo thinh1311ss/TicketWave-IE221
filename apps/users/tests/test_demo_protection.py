@@ -42,7 +42,7 @@ class DemoAccountProtectionTests(TestCase):
 
     def test_public_register_always_creates_customer(self):
         response = APIClient().post(
-            '/api/v1/auth/register',
+            '/api/v1/auth/register/',
             {
                 'username': 'new_buyer',
                 'email': 'buyer@example.com',
@@ -61,13 +61,13 @@ class DemoAccountProtectionTests(TestCase):
         for account in (self.demo_admin, self.demo_org):
             with self.subTest(username=account.username):
                 client = self.client_for(account)
-                self.assertEqual(client.get('/api/v1/auth/me').status_code, status.HTTP_200_OK)
+                self.assertEqual(client.get('/api/v1/auth/me/').status_code, status.HTTP_200_OK)
                 self.assertEqual(
-                    client.patch('/api/v1/auth/me', {'first_name': 'Hacked'}, format='json').status_code,
+                    client.patch('/api/v1/auth/me/', {'first_name': 'Hacked'}, format='json').status_code,
                     status.HTTP_403_FORBIDDEN,
                 )
                 self.assertEqual(
-                    client.put('/api/v1/auth/me', {'first_name': 'Hacked'}, format='json').status_code,
+                    client.put('/api/v1/auth/me/', {'first_name': 'Hacked'}, format='json').status_code,
                     status.HTTP_403_FORBIDDEN,
                 )
 
@@ -95,7 +95,7 @@ class DemoAccountProtectionTests(TestCase):
 
     def test_customer_can_edit_self_and_admin_can_crud_non_demo_user(self):
         cust_client = self.client_for(self.demo_customer)
-        resp = cust_client.patch('/api/v1/auth/me', {'first_name': 'Updated'}, format='json')
+        resp = cust_client.patch('/api/v1/auth/me/', {'first_name': 'Updated'}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
 
         admin_client = self.client_for(self.demo_admin)
@@ -121,6 +121,6 @@ class DemoAccountProtectionTests(TestCase):
         self.demo_org.email = 'real_org@example.com'
         self.demo_org.save(update_fields=['email'])
         resp = self.client_for(self.demo_org).patch(
-            '/api/v1/auth/me', {'first_name': 'Allowed'}, format='json'
+            '/api/v1/auth/me/', {'first_name': 'Allowed'}, format='json'
         )
         self.assertEqual(resp.status_code, status.HTTP_200_OK)

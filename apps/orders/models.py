@@ -34,6 +34,8 @@ class Coupon(models.Model):
 
     def clean(self):
         super().clean()
+        if self.code:
+            self.code = self.code.strip().upper()
         errors = {}
         if self.valid_from and self.valid_to and self.valid_from >= self.valid_to:
             errors['valid_to'] = 'valid_to must be after valid_from.'
@@ -71,7 +73,10 @@ class Order(models.Model):
     paid_at = models.DateTimeField(null = True, blank = True)
 
     class Meta:
-        ordering = ['-created_at']
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['status', 'expires_at'], name='order_status_expires_idx'),
+        ]
 
     def __str__(self):
         return self.order_code

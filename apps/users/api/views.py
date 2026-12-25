@@ -43,6 +43,7 @@ def is_protected_demo_account(user):
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
     permission_classes = [AllowAny]
+    throttle_scope = 'auth'
 
 @extend_schema(
     tags=['Auth'],
@@ -58,6 +59,8 @@ class RegisterView(generics.CreateAPIView):
 )
 class LoginView(TokenObtainPairView):
     serializer_class = LoginSerializer
+    permission_classes = [AllowAny]
+    throttle_scope = 'auth'
 
 @extend_schema(
     tags=['Auth'],
@@ -65,7 +68,8 @@ class LoginView(TokenObtainPairView):
     description='Dùng refresh token còn hạn để lấy access token mới.',
 )
 class RefreshView(TokenRefreshView):
-    pass
+    permission_classes = [AllowAny]
+    throttle_scope = 'auth'
 
 @extend_schema(tags=['Auth'])
 @extend_schema_view(
