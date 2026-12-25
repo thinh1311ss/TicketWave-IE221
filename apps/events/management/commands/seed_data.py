@@ -46,6 +46,11 @@ CUSTOMERS = [
     'Phạm Quang Huy', 'Đặng Ngọc Ánh', 'Bùi Tuấn Kiệt', 'Hồ Bảo Châu',
     'Đỗ Thành Đạt', 'Mai Thanh Tú',
 ]
+FIXED_ACCOUNTS = [
+    ('admin', 'Admin', 'TicketWave', 'admin@ticketwave.local', User.Role.ADMIN, '12345678'),
+    ('organizer', 'Organizer', 'TicketWave', 'organizer@ticketwave.local', User.Role.ORGANIZER, '12345678'),
+    ('user', 'Customer', 'TicketWave', 'user@ticketwave.local', User.Role.CUSTOMER, '12345678'),
+]
 
 # Title, venue, organizer, artists, sale day, show day, status.
 EVENTS = [
@@ -84,11 +89,19 @@ class Command(BaseCommand):
         self.credentials = []
         with transaction.atomic():
             if self.already_seeded():
-                self.stdout.write('Demo data already exists. No records changed.')
+                fixed_created = self.ensure_fixed_accounts()
+                if not fixed_created:
+                    self.stdout.write('Demo data already exists. No records changed.')
+                    return
+                self.stdout.write('Demo data already exists. Created missing fixed accounts:')
+                for username, password in fixed_created:
+                    self.stdout.write(f'{username}  {password}')
                 return
 
             now = timezone.localtime()
             organizers, customers = self.create_accounts()
+            fixed_created = self.ensure_fixed_accounts()
+            self.credentials.extend(fixed_created)
             ticket_groups = self.create_events(organizers, now)
             self.create_coupons(now)
             self.create_orders(customers, ticket_groups, now)
@@ -140,6 +153,25 @@ class Command(BaseCommand):
             user = self.create_account(f'tw_customer{i:02}', name, User.Role.CUSTOMER)
             customers.append(user)
         return organizers, customers
+
+    def ensure_fixed_accounts(self):
+        created = []
+        for username, first_name, last_name, email, role, password in FIXED_ACCOUNTS:
+            if User.objects.filter(username=username).exists():
+                continue
+            is_admin = role == User.Role.ADMIN
+            User.objects.create_user(
+                username=username,
+                password=password,
+                email=email,
+                first_name=first_name,
+                last_name=last_name,
+                role=role,
+                is_staff=is_admin,
+                is_superuser=is_admin,
+            )
+            created.append((username, password))
+        return created
 
     def create_events(self, organizers, now):
         venues = []

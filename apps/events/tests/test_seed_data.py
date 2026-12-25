@@ -25,9 +25,9 @@ class DemoDataTests(TestCase):
         cls.logins = run_seed()
 
     def test_demo_users_can_sign_in_with_the_generated_passwords(self):
-        self.assertEqual(User.objects.filter(role=User.Role.ADMIN).count(), 1)
-        self.assertEqual(User.objects.filter(role=User.Role.ORGANIZER).count(), 3)
-        self.assertEqual(User.objects.filter(role=User.Role.CUSTOMER).count(), 10)
+        self.assertEqual(User.objects.filter(role=User.Role.ADMIN).count(), 2)
+        self.assertEqual(User.objects.filter(role=User.Role.ORGANIZER).count(), 4)
+        self.assertEqual(User.objects.filter(role=User.Role.CUSTOMER).count(), 11)
         admin = User.objects.get(username='tw_admin')
         self.assertTrue(admin.is_staff and admin.is_superuser)
         logins = [line.split() for line in self.logins.splitlines() if line.startswith('tw_')]
@@ -35,6 +35,19 @@ class DemoDataTests(TestCase):
         for username, password in logins:
             account = User.objects.get(username=username)
             self.assertTrue(account.check_password(password))
+
+    def test_fixed_accounts_are_created_with_expected_roles(self):
+        expected = [
+            ('admin', User.Role.ADMIN, True),
+            ('organizer', User.Role.ORGANIZER, False),
+            ('user', User.Role.CUSTOMER, False),
+        ]
+        for username, role, is_admin in expected:
+            account = User.objects.get(username=username)
+            self.assertEqual(account.role, role)
+            self.assertEqual(account.is_staff, is_admin)
+            self.assertEqual(account.is_superuser, is_admin)
+            self.assertTrue(account.check_password('12345678'))
 
     def test_event_catalog(self):
         self.assertEqual(Venue.objects.count(), 5)
@@ -86,6 +99,20 @@ class DemoDataTests(TestCase):
         self.assertEqual(Event.objects.count(), 10)
         self.assertEqual(Order.objects.count(), 20)
         self.assertEqual(list(Ticket.objects.order_by('pk').values_list('code', flat=True)), before)
+
+    def test_rerun_backfills_missing_fixed_accounts_without_overwriting_existing(self):
+        admin = User.objects.get(username='admin')
+        admin.first_name = 'Existing'
+        admin.save()
+        User.objects.filter(username__in=['organizer', 'user']).delete()
+        output = run_seed()
+        admin.refresh_from_db()
+        self.assertEqual(admin.first_name, 'Existing')
+        self.assertNotIn('tw_admin', output)
+        self.assertIn('organizer  12345678', output)
+        self.assertIn('user  12345678', output)
+        self.assertTrue(User.objects.get(username='organizer').check_password('12345678'))
+        self.assertTrue(User.objects.get(username='user').check_password('12345678'))
 
 
 @override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'])
