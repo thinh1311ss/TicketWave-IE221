@@ -17,6 +17,12 @@ class OutOfStock(BusinessError):
     default_detail = 'The requested quantity exceeds available stock.'
 
 
+class OrderUnauthorized(BusinessError):
+    status_code = 403
+    default_code = 'permission_denied'
+    default_detail = 'You do not have permission to perform this action.'
+
+
 def is_database_locked(error):
     message = str(error).lower()
     return 'database is locked' in message or 'database table is locked' in message

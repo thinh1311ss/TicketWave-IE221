@@ -43,6 +43,7 @@ class TicketCheckInView(APIView):
     """Check in a ticket using its TK code."""
 
     permission_classes = [IsOrganizer]
+    throttle_scope = 'check_in'
 
     @extend_schema(
         summary='Check-in vé bằng mã TK',

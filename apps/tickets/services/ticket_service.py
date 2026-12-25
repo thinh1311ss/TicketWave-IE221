@@ -3,10 +3,10 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
 from apps.common.exceptions import BusinessError
+from apps.common.permissions import is_admin_user
 from apps.events.models import Event
 from apps.orders.models import Order
 from apps.tickets.models import Ticket
-from apps.users.models import User
 
 
 class TicketService:
@@ -45,7 +45,7 @@ class TicketService:
             raise BusinessError('TICKET_NOT_FOUND')
 
         event = ticket.order_item.ticket_type.event
-        if staff_user.role != User.Role.ADMIN and event.organizer_id != staff_user.id:
+        if not is_admin_user(staff_user) and event.organizer_id != staff_user.id:
             raise PermissionDenied('You do not have permission to check in tickets for this event.')
 
         if ticket.order_item.order.status != Order.Status.PAID:

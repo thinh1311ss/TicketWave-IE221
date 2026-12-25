@@ -11,8 +11,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 env = environ.Env()
 env.read_env(BASE_DIR / '.env')
 SECRET_KEY = env('SECRET_KEY')
-DEBUG = env.bool('DEBUG', default=True)
-ALLOWED_HOSTS = ['127.0.0.1', 'localhost', '[::1]']
+DEBUG = env.bool('DEBUG', default=False)
+ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['127.0.0.1', 'localhost', '[::1]'])
 
 INSTALLED_APPS = [
     'jazzmin',
@@ -82,11 +82,34 @@ TIME_ZONE = 'Asia/Ho_Chi_Minh'
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+
+JAZZMIN_SETTINGS = {
+    'site_title': 'TicketWave Admin',
+    'site_header': 'TicketWave',
+    'site_brand': 'TicketWave',
+}
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
+    'DEFAULT_PERMISSION_CLASSES': (
+        'rest_framework.permissions.IsAuthenticated',
+    ),
+    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'PAGE_SIZE': 20,
+    'DEFAULT_THROTTLE_CLASSES': (
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+        'rest_framework.throttling.ScopedRateThrottle',
+    ),
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '120/min',
+        'user': '300/min',
+        'auth': '30/min',
+        'check_in': '60/min',
+    },
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
 if not MISSING_MODULES:
@@ -98,7 +121,7 @@ SPECTACULAR_SETTINGS = {
     'DESCRIPTION': (
         'API backend cho hệ thống đặt vé đêm nhạc **TicketWave** (giá tính bằng **VND**).\n\n'
         '### Xác thực (JWT)\n'
-        '1. Gọi `POST /api/v1/auth/login` để lấy cặp `access` (60 phút) và `refresh` (7 ngày).\n'
+        '1. Gọi `POST /api/v1/auth/login/` để lấy cặp `access` (60 phút) và `refresh` (7 ngày).\n'
         '2. Bấm nút **Authorize** ở góc trên bên phải và dán `access` token.\n\n'
         '### Vai trò người dùng\n'
         '| Vai trò | Quyền chính |\n'
@@ -110,7 +133,7 @@ SPECTACULAR_SETTINGS = {
         '- Mọi thao tác trên Swagger tác động **trực tiếp vào cơ sở dữ liệu thật của dự án** (`db.sqlite3`).\n'
         '- Dữ liệu nền được seed **1 lần duy nhất** (idempotent) khi chạy `start_server.ps1` (`migrate` + `seed_data`), '
         '**không** tự reset mỗi khi user mở Swagger để tránh mất dữ liệu người khác đang test.\n'
-        '- Đăng ký công khai (`POST /api/v1/auth/register`) **chỉ cho phép tạo mới tài khoản `Customer`**.\n'
+        '- Đăng ký công khai (`POST /api/v1/auth/register/`) **chỉ cho phép tạo mới tài khoản `Customer`**.\n'
         '- Các tài khoản **Admin** (`tw_admin`) và **Organizer** (`tw_org01`–`tw_org03`) mẫu là **tài khoản thật trong DB** '
         'và đã được **khóa bảo vệ ở tầng API** (trả `403` nếu gọi `PUT`/`PATCH`/`DELETE` sửa hoặc xóa). '
         'Mật khẩu lưu cục bộ trong `TicketWave_Demo.private.txt` (không commit lên git).\n'
@@ -124,7 +147,7 @@ SPECTACULAR_SETTINGS = {
         '| `tw_org01` | **Organizer** | Sự kiện ID `1`, `4`, `7` (chưa mở bán), `10` (`Cancelled`) — **khóa sửa/xóa (403)** |\n'
         '| `tw_org02` | **Organizer** | Sự kiện ID `2`, `5`, `8` (`Draft`) — **khóa sửa/xóa (403)** |\n'
         '| `tw_org03` | **Organizer** | Sự kiện ID `3`, `6`, `9` (`Ended`) — **khóa sửa/xóa (403)** |\n'
-        '| `tw_customer01`–`tw_customer10` | **Customer** | Khuyến nghị tự đăng ký tài khoản `Customer` mới qua `POST /api/v1/auth/register` |\n\n'
+        '| `tw_customer01`–`tw_customer10` | **Customer** | Khuyến nghị tự đăng ký tài khoản `Customer` mới qua `POST /api/v1/auth/register/` |\n\n'
         '### Dữ liệu mẫu có sẵn để test ngay\n'
         '| Nhóm dữ liệu | Giá trị mẫu | Gợi ý test |\n'
         '| --- | --- | --- |\n'
@@ -136,15 +159,14 @@ SPECTACULAR_SETTINGS = {
         '| **Check-in & Thống kê** | Dùng mã vé trả về ở `tickets_issued` sau khi thanh toán; `stats/revenue/?event=1` | Chạy bằng `tw_org01` (với event 1) hoặc `tw_admin` |\n'
         '| **Test `DELETE`** | Tạo mới bản ghi rồi xóa bản ghi đó | Xóa Venue/Event/Coupon mẫu đã có đơn sẽ trả `409 Conflict` |\n\n'
         '### Luồng đặt vé nhanh\n'
-        '`POST /api/v1/auth/register` → `POST /api/v1/auth/login` → **Authorize** → '
+        '`POST /api/v1/auth/register/` → `POST /api/v1/auth/login/` → **Authorize** → '
         '`GET /api/v1/events/` → `POST /api/v1/orders/` → `POST /api/v1/orders/{id}/pay/` '
         '→ `GET /api/v1/my-tickets/` → `POST /api/v1/tickets/check-in/`\n\n'
         '### Quy ước nghiệp vụ\n'
-        '- Mỗi đơn tối đa **10 vé**, tất cả hạng vé phải thuộc **cùng 1 sự kiện** đang `Published` và còn trong thời gian mở bán.\n'
+        '- Mỗi đơn tối đa **10 vé**, mỗi tài khoản giữ tối đa **3 đơn `pending` đồng thời**; tất cả hạng vé phải thuộc **cùng 1 sự kiện** đang `Published` và còn trong thời gian mở bán.\n'
         '- Đơn `pending` giữ vé và lượt coupon trong **10 phút** trước khi tự hết hạn.\n'
         '- Tiền tệ **VND**, giảm giá tính trên tổng tạm tính và làm tròn `ROUND_HALF_UP`.\n'
-        '- Mã vé có dạng `TK` kèm 10 ký tự hex in hoa (ví dụ `TK012345ABCD`), chỉ check-in được **1 lần**.\n'
-        '- **Lưu ý URL:** nhóm `auth/*` hiện **không** có dấu `/` cuối; các endpoint còn lại **có** dấu `/` cuối.\n\n'
+        '- Mã vé có dạng `TK` kèm 10 ký tự hex in hoa (ví dụ `TK012345ABCD`), chỉ check-in được **1 lần**.\n\n'
         '### Mã phản hồi lỗi thường gặp\n'
         '- `400` Dữ liệu không hợp lệ hoặc vi phạm quy tắc nghiệp vụ.\n'
         '- `401` Chưa đăng nhập hoặc JWT không hợp lệ/hết hạn.\n'
@@ -189,4 +211,5 @@ SIMPLE_JWT = {
 }
 
 MAX_TICKETS_PER_ORDER = 10
+MAX_PENDING_ORDERS_PER_USER = 3
 ORDER_HOLD_MINUTES = 10

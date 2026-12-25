@@ -3,12 +3,23 @@ from django.db.models import Q
 from drf_spectacular.utils import OpenApiExample, extend_schema, extend_schema_view
 from rest_framework import viewsets
 
-from apps.common.permissions import IsOrganizerOrReadOnly, IsAdminOrReadOnly, IsOwnerOrAdminOrReadOnly
+from apps.common.permissions import (
+    IsAdminOrReadOnly,
+    IsOrganizerOrReadOnly,
+    IsOwnerOrAdminOrReadOnly,
+    is_admin_user,
+)
 from apps.events.models import Artist, Event, TicketType, Venue
+from apps.events.services import EventService
 from apps.orders.api.mixins import RefreshHoldsMixin
 from apps.users.models import User
 from .serializers import (
-    ArtistSerializer, EventFilterSerializer, EventSerializer, TicketTypeSerializer, VenueSerializer,
+    ArtistSerializer,
+    EventFilterSerializer,
+    EventListQuerySerializer,
+    EventSerializer,
+    TicketTypeSerializer,
+    VenueSerializer,
 )
 
 ROLE = User.Role
@@ -17,7 +28,7 @@ ROLE = User.Role
 def visible_events_filter(user, prefix=''):
     """Limit event visibility by role and ownership."""
     published = Q(**{f'{prefix}status': Event.Status.PUBLISHED})
-    if user.is_authenticated and user.role == ROLE.ADMIN:
+    if is_admin_user(user):
         return Q()
     if user.is_authenticated and user.role == ROLE.ORGANIZER:
         return published | Q(**{f'{prefix}organizer': user})
@@ -77,7 +88,7 @@ class InventoryViewSet(viewsets.ModelViewSet):
     ),
 )
 class VenueViewSet(InventoryViewSet):
-    queryset = Venue.objects.all().order_by('name')
+    queryset = Venue.objects.all().order_by('name', 'id')
     serializer_class = VenueSerializer
     permission_classes = [IsAdminOrReadOnly]
 
@@ -121,7 +132,7 @@ class VenueViewSet(InventoryViewSet):
     ),
 )
 class ArtistViewSet(viewsets.ModelViewSet):
-    queryset = Artist.objects.all().order_by('name')
+    queryset = Artist.objects.all().order_by('name', 'id')
     serializer_class = ArtistSerializer
     permission_classes = [IsAdminOrReadOnly]
 
@@ -130,7 +141,8 @@ class ArtistViewSet(viewsets.ModelViewSet):
 @extend_schema_view(
     list=extend_schema(
         summary='Lấy danh sách sự kiện',
-        description='Công khai chỉ thấy sự kiện Published; Organizer thấy thêm sự kiện của mình; Admin thấy tất cả.',
+        description='Công khai chỉ thấy sự kiện Published; Organizer thấy thêm sự kiện của mình; Admin thấy tất cả. Hỗ trợ tìm kiếm và lọc theo search, city, status, start_from, start_to.',
+        parameters=[EventListQuerySerializer],
     ),
     create=extend_schema(
         summary='Tạo sự kiện mới',
@@ -174,16 +186,37 @@ class EventViewSet(RefreshHoldsMixin, InventoryViewSet):
     permission_classes = [IsOrganizerOrReadOnly, IsOwnerOrAdminOrReadOnly]
 
     def get_queryset(self):
-        return (
+        qs = (
             Event.objects
             .filter(visible_events_filter(self.request.user))
             .select_related('venue', 'organizer')
             .prefetch_related('artists', 'ticket_types')
-            .order_by('start_date')
+            .order_by('start_date', 'id')
         )
+        filters = EventListQuerySerializer(data=self.request.query_params.dict())
+        filters.is_valid(raise_exception=True)
+        params = filters.validated_data
+        search = (params.get('search') or '').strip()
+        if search:
+            qs = qs.filter(Q(title__icontains=search) | Q(venue__name__icontains=search))
+        city = (params.get('city') or '').strip()
+        if city:
+            qs = qs.filter(venue__city__iexact=city)
+        if 'status' in params:
+            qs = qs.filter(status=params['status'])
+        if 'start_from' in params:
+            qs = qs.filter(start_date__gte=params['start_from'])
+        if 'start_to' in params:
+            qs = qs.filter(start_date__lte=params['start_to'])
+        return qs
 
     def perform_create(self, serializer):
         serializer.save(organizer=self.request.user)
+
+    def perform_update(self, serializer):
+        instance = serializer.save()
+        if instance.status == Event.Status.CANCELLED:
+            EventService.cancel_event(instance)
 
 
 @extend_schema(tags=['Ticket Types'])

@@ -18,6 +18,15 @@ class CouponSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ('id', 'used_count')
 
+    def validate_code(self, value):
+        normalized = value.strip().upper()
+        qs = Coupon.objects.filter(code__iexact=normalized)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError('Coupon with this code already exists.')
+        return normalized
+
     def validate_max_uses(self, value):
         if value <= 0:
             raise serializers.ValidationError('max_uses must be greater than zero.')
@@ -49,7 +58,8 @@ class CreateOrderSerializer(serializers.Serializer):
 
     def validate_coupon_code(self, value):
         if value:
-            return value.strip()
+            cleaned = value.strip().upper()
+            return cleaned or None
         return None
 
 

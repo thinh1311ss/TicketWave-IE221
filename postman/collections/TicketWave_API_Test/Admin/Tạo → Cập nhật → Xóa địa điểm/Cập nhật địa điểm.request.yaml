@@ -1,0 +1,13 @@
+$kind: http-request
+url: "{{base_url}}/venues/{{venue_id}}/"
+method: PUT
+body:
+  type: json
+  content: |-
+    {
+      "name": "Nhà hát Báo Cáo (Đã sửa)",
+      "address": "99 Nguyễn Huệ",
+      "city": "Thành phố Hồ Chí Minh",
+      "capacity": 600
+    }
+order: 2000

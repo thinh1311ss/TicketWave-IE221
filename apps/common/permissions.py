@@ -44,10 +44,12 @@ class IsOrganizerOrReadOnly(BasePermission):
 class IsOwnerOrAdmin(BasePermission):
     def has_object_permission(self, request, view, obj):
         u = request.user
+        if not (u and u.is_authenticated):
+            return False
         if is_admin_user(u):
             return True
         owner = getattr(obj, 'user_id', None)
-        return owner == u.id
+        return owner is not None and owner == u.id
 
 
 class IsOwnerOrAdminOrReadOnly(BasePermission):
@@ -55,6 +57,8 @@ class IsOwnerOrAdminOrReadOnly(BasePermission):
         if request.method in SAFE_METHODS:
             return True
         u = request.user
+        if not (u and u.is_authenticated):
+            return False
         if is_admin_user(u):
             return True
         event = obj if hasattr(obj, 'organizer_id') else getattr(obj, 'event', None)

@@ -1,0 +1,15 @@
+$kind: http-request
+url: "{{base_url}}/auth/me/"
+method: PATCH
+body:
+  type: json
+  content: |-
+    {
+      "first_name": "Thinh",
+      "phone_number": "0909998888"
+    }
+auth:
+  type: inherit
+  credentials:
+    id: 8163e01e-7338-4422-8cc8-5a939bbc61ba
+order: 1000

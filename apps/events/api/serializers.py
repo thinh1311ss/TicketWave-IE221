@@ -1,14 +1,17 @@
 from django.db.models import Sum
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
+from apps.common.permissions import is_admin_user
 from apps.events.inventory import (
     remaining_after_resize,
     validate_event_capacity,
     validate_ticket_type,
     validate_venue_capacity,
 )
-from apps.events.models import Artist, Event, TicketType, Venue
-from apps.users.models import User
+from apps.events.models import Artist, Event, TicketType, Venue, http_url_validator
 
 
 class EventFilterSerializer(serializers.Serializer):
@@ -21,7 +24,17 @@ class EventFilterSerializer(serializers.Serializer):
     )
 
 
+class EventListQuerySerializer(serializers.Serializer):
+    search = serializers.CharField(required=False, allow_blank=True, help_text='Tìm theo tên sự kiện hoặc địa điểm.')
+    city = serializers.CharField(required=False, allow_blank=True, help_text='Lọc theo thành phố của địa điểm.')
+    status = serializers.ChoiceField(choices=Event.Status.choices, required=False, help_text='Lọc theo trạng thái sự kiện.')
+    start_from = serializers.DateTimeField(required=False, help_text='Lọc sự kiện bắt đầu từ thời điểm này.')
+    start_to = serializers.DateTimeField(required=False, help_text='Lọc sự kiện bắt đầu trước hoặc tại thời điểm này.')
+
+
 class VenueSerializer(serializers.ModelSerializer):
+    capacity = serializers.IntegerField(min_value=1)
+
     class Meta:
         model = Venue
         fields = ('id', 'name', 'address', 'city', 'capacity')
@@ -32,12 +45,18 @@ class VenueSerializer(serializers.ModelSerializer):
 
 
 class ArtistSerializer(serializers.ModelSerializer):
+    avatar = serializers.URLField(
+        required=False, allow_blank=True, max_length=255, validators=[http_url_validator]
+    )
+
     class Meta:
         model = Artist
         fields = ('id', 'name', 'bio', 'avatar')
 
 
 class TicketTypeSerializer(serializers.ModelSerializer):
+    total_quantity = serializers.IntegerField(min_value=1)
+
     class Meta:
         model = TicketType
         fields = ('id', 'name', 'event', 'price', 'remaining_quantity', 'total_quantity')
@@ -50,8 +69,8 @@ class TicketTypeSerializer(serializers.ModelSerializer):
 
     def validate_event(self, event):
         user = self.context['request'].user
-        if user.role != User.Role.ADMIN and user.id != event.organizer_id:
-            raise serializers.ValidationError('You do not manage this event.')
+        if not is_admin_user(user) and user.id != event.organizer_id:
+            raise PermissionDenied('You do not manage this event.')
         return event
 
     def validate(self, attrs):
@@ -83,6 +102,9 @@ class EventSerializer(serializers.ModelSerializer):
     artists = serializers.PrimaryKeyRelatedField(
         many=True, queryset=Artist.objects.all(), required=False
     )
+    poster = serializers.URLField(
+        required=False, allow_blank=True, max_length=255, validators=[http_url_validator]
+    )
     ticket_types = TicketTypeSerializer(many=True, read_only=True)
 
     class Meta:
@@ -98,6 +120,21 @@ class EventSerializer(serializers.ModelSerializer):
         sale = attrs.get('sale_date', getattr(self.instance, 'sale_date', None))
         if start and sale and start <= sale:
             raise serializers.ValidationError('The sale date must be before the event starts.')
+
+        new_status = attrs.get('status', getattr(self.instance, 'status', Event.Status.DRAFT))
+        if self.instance is not None:
+            old_status = self.instance.status
+            if new_status not in Event.VALID_TRANSITIONS.get(old_status, set()):
+                raise serializers.ValidationError(
+                    {'status': f'Cannot transition event status from {old_status} to {new_status}.'}
+                )
+            if old_status != Event.Status.PUBLISHED and new_status == Event.Status.PUBLISHED:
+                if start and start <= timezone.now():
+                    raise serializers.ValidationError({'start_date': 'Published events must start in the future.'})
+                if not self.instance.ticket_types.exists():
+                    raise serializers.ValidationError({'status': 'Cannot publish an event without ticket types.'})
+        elif new_status == Event.Status.PUBLISHED and start and start <= timezone.now():
+            raise serializers.ValidationError({'start_date': 'Published events must start in the future.'})
 
         if self.instance and 'venue' in attrs:
             ticket_types = self.instance.ticket_types

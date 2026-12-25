@@ -1,0 +1,4 @@
+$kind: http-request
+url: "{{base_url}}/artists/"
+method: GET
+order: 6000

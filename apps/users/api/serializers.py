@@ -1,4 +1,5 @@
 from django.contrib.auth.password_validation import validate_password
+from django.db import IntegrityError
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
@@ -28,10 +29,12 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         # Public registration always creates a customer.
-        user = User.objects.create_user(
-            role=User.Role.CUSTOMER, **validated_data
-        )
-        return user
+        try:
+            return User.objects.create_user(role=User.Role.CUSTOMER, **validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {'username': 'A user with that username already exists.'}
+            ) from exc
 
 class MeSerializer(serializers.ModelSerializer):
     class Meta:
@@ -62,14 +65,24 @@ class AdminUserSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        return User.objects.create_user(**validated_data)
+        try:
+            return User.objects.create_user(**validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {'username': 'A user with that username already exists.'}
+            ) from exc
 
     def update(self, instance, validated_data):
         # Omit the password to keep the current hash.
         password = validated_data.pop('password', None)
         if password is not None:
             instance.set_password(password)
-        return super().update(instance, validated_data)
+        try:
+            return super().update(instance, validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {'username': 'A user with that username already exists.'}
+            ) from exc
 
 class LoginSerializer(TokenObtainPairSerializer):
     @classmethod

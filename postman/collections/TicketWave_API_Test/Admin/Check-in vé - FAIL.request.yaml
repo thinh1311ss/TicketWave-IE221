@@ -1,0 +1,10 @@
+$kind: http-request
+url: "{{base_url}}/tickets/check-in/"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "code": "{{ticket_code}}"
+    }
+order: 2000

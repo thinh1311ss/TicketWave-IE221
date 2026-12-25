@@ -1,0 +1,14 @@
+$kind: collection
+auth:
+  - id: 7ed71752-0a72-48a3-bcd9-3671a1443ddd
+    type: jwt
+    name: JWT Bearer
+    credentials:
+      algorithm: HS256
+      isSecretBase64Encoded: false
+      payload: "{}"
+      addTokenTo: header
+      headerPrefix: Bearer
+      queryParamKey: token
+      header: "{}"
+order: 5000

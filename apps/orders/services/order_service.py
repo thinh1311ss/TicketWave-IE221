@@ -5,13 +5,14 @@ from time import sleep
 
 from django.conf import settings
 from django.db import OperationalError, transaction
-from django.db.models import F
+from django.db.models import Count, F, Sum
+from django.db.models.functions import Greatest
 from django.utils import timezone
 
-from apps.common.exceptions import BusinessError, OutOfStock, is_database_locked
+from apps.common.exceptions import BusinessError, OrderUnauthorized, OutOfStock, is_database_locked
+from apps.common.permissions import is_admin_user
 from apps.events.models import Event, TicketType
 from apps.orders.models import Order, OrderItem, Coupon
-from apps.users.models import User
 
 from .pricing import PricingEngine
 
@@ -65,6 +66,15 @@ class OrderService:
     def _create_order_atomic(cls, user, merged, coupon_code):
         now = timezone.now()
 
+        max_pending = getattr(settings, 'MAX_PENDING_ORDERS_PER_USER', 3)
+        if (
+            Order.objects.filter(
+                user=user, status=Order.Status.PENDING, expires_at__gt=now
+            ).count()
+            >= max_pending
+        ):
+            raise BusinessError('TOO_MANY_PENDING_ORDERS')
+
         ticket_types = TicketType.objects.select_related('event').in_bulk(merged.keys())
         if len(ticket_types) != len(merged):
             raise BusinessError('Invalid ticket type.')
@@ -94,8 +104,9 @@ class OrderService:
         coupon = None
         discount_percent = 0
         if coupon_code:
+            normalized_code = coupon_code.strip().upper()
             updated = Coupon.objects.filter(
-                code=coupon_code,
+                code__iexact=normalized_code,
                 is_active=True,
                 valid_from__lte=now,
                 valid_to__gte=now,
@@ -103,7 +114,7 @@ class OrderService:
             ).update(used_count=F('used_count') + 1)
             if not updated:
                 raise BusinessError('INVALID_COUPON')
-            coupon = Coupon.objects.get(code=coupon_code)
+            coupon = Coupon.objects.get(code__iexact=normalized_code)
             discount_percent = coupon.discount_percent
 
         ids = sorted(merged)
@@ -177,28 +188,52 @@ class OrderService:
 
     @classmethod
     def cancel_order(cls, order, user):
-        if order.user_id != user.id and user.role != User.Role.ADMIN:
-            raise BusinessError('UNAUTHORIZED')
+        if order.user_id != user.id and not is_admin_user(user):
+            raise OrderUnauthorized('UNAUTHORIZED')
         if not cls.cancel_pending(order.pk):
+            order.refresh_from_db()
+            if order.status == Order.Status.EXPIRED:
+                raise BusinessError('ORDER_EXPIRED')
             raise BusinessError('CANCEL_FAILED')
         order.refresh_from_db()
         return order
 
     @classmethod
     def release_expired(cls):
-        """Release overdue holds and return the number released."""
+        """Release overdue holds in a single batched transaction."""
         now = timezone.now()
+        if not Order.objects.filter(status=Order.Status.PENDING, expires_at__lte=now).exists():
+            return 0
 
-        expired_order_ids = list(
-            Order.objects.filter(
-                status=Order.Status.PENDING,
-                expires_at__lte=now,
-            ).values_list('id', flat=True)
-        )
+        with transaction.atomic():
+            claimed_ids = list(
+                Order.objects.select_for_update()
+                .filter(status=Order.Status.PENDING, expires_at__lte=now)
+                .values_list('id', flat=True)
+            )
+            if not claimed_ids:
+                return 0
 
-        released_count = 0
-        for order_id in expired_order_ids:
-            if cls._release(order_id, Order.Status.EXPIRED):
-                released_count += 1
+            Order.objects.filter(pk__in=claimed_ids).update(status=Order.Status.EXPIRED)
 
-        return released_count
+            item_totals = (
+                OrderItem.objects.filter(order_id__in=claimed_ids)
+                .values('ticket_type_id')
+                .annotate(total_qty=Sum('quantity'))
+            )
+            for row in item_totals:
+                TicketType.objects.filter(pk=row['ticket_type_id']).update(
+                    remaining_quantity=F('remaining_quantity') + row['total_qty']
+                )
+
+            coupon_totals = (
+                Order.objects.filter(pk__in=claimed_ids, coupon_id__isnull=False)
+                .values('coupon_id')
+                .annotate(uses=Count('id'))
+            )
+            for row in coupon_totals:
+                Coupon.objects.filter(pk=row['coupon_id']).update(
+                    used_count=Greatest(F('used_count') - row['uses'], 0)
+                )
+
+            return len(claimed_ids)

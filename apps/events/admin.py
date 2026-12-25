@@ -9,6 +9,7 @@ from .inventory import (
     validate_venue_capacity,
 )
 from .models import Venue, Artist, Event, TicketType
+from .services import EventService
 
 
 class VenueForm(forms.ModelForm):
@@ -27,8 +28,16 @@ class TicketQuantityForm(forms.ModelForm):
 
     def clean_total_quantity(self):
         total = self.cleaned_data['total_quantity']
-        self.instance.remaining_quantity = remaining_after_resize(self.instance, total)
+        self._new_remaining = remaining_after_resize(self.instance, total)
         return total
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        if hasattr(self, '_new_remaining'):
+            instance.remaining_quantity = self._new_remaining
+        if commit:
+            instance.save()
+        return instance
 
 
 class TicketTypeForm(TicketQuantityForm):
@@ -41,18 +50,26 @@ class TicketTypeForm(TicketQuantityForm):
         return data
 
 
+class EventAdminForm(forms.ModelForm):
+    def _post_clean(self):
+        # EventAdmin validates ticket types together with inline rows in TicketTypeInlineFormSet.
+        self.instance._validate_ticket_types_in_inline = True
+        super()._post_clean()
+
+
 class TicketTypeInlineFormSet(BaseInlineFormSet):
     def clean(self):
         super().clean()
-        if any(self.errors) or not self.instance.venue_id:
+        if any(self.errors):
             return
 
-        # Count all edits before checking capacity.
+        # Count all edits before checking publish requirement and capacity.
         quantities = {}
         if self.instance.pk:
             quantities = dict(self.instance.ticket_types.values_list('pk', 'total_quantity'))
 
         added = 0
+        added_count = 0
         for form in self.forms:
             data = form.cleaned_data
             if data.get('DELETE'):
@@ -63,8 +80,13 @@ class TicketTypeInlineFormSet(BaseInlineFormSet):
                 quantities[form.instance.pk] = data['total_quantity']
             elif form.has_changed():
                 added += data['total_quantity']
+                added_count += 1
 
-        validate_event_capacity(self.instance.venue, sum(quantities.values()) + added)
+        if self.instance.status == Event.Status.PUBLISHED and (len(quantities) + added_count) == 0:
+            raise forms.ValidationError('Cannot publish an event without ticket types.')
+
+        if self.instance.venue_id:
+            validate_event_capacity(self.instance.venue, sum(quantities.values()) + added)
 
 
 class TicketTypeInlines(admin.TabularInline):
@@ -79,7 +101,7 @@ class TicketTypeInlines(admin.TabularInline):
 class VenueAdmin(admin.ModelAdmin):
     form = VenueForm
     list_display = ('name', 'address', 'city', 'capacity')
-    list_filter = ('city', 'capacity')
+    list_filter = ('city',)
     search_fields = ('name', 'address', 'city')
     ordering = ('name',)
 
@@ -93,6 +115,7 @@ class ArtistAdmin(admin.ModelAdmin):
 
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
+    form = EventAdminForm
     list_display = ('title', 'venue', 'organizer', 'start_date','sale_date','status')
     list_filter = ('status', 'venue', 'organizer')
     search_fields = ('title', 'venue__name')
@@ -100,12 +123,17 @@ class EventAdmin(admin.ModelAdmin):
     filter_horizontal = ('artists',)
     inlines = [TicketTypeInlines]
 
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if obj.status == Event.Status.CANCELLED:
+            EventService.cancel_event(obj)
+
 
 @admin.register(TicketType)
 class TicketTypeAdmin(admin.ModelAdmin):
     form = TicketTypeForm
     readonly_fields = ('remaining_quantity',)
     list_display = ('event', 'name', 'price', 'remaining_quantity', 'total_quantity')
-    list_filter = ('event', 'price')
+    list_filter = ('event',)
     search_fields = ('event__title', 'name')
     ordering = ('event__start_date',)

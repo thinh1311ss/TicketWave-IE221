@@ -1,0 +1,6 @@
+$kind: http-request
+url: "{{base_url}}/ticket-types/?event=1"
+method: GET
+queryParams:
+  event: "1"
+order: 4000

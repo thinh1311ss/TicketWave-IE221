@@ -1,0 +1,17 @@
+$kind: http-request
+description: ""
+url: "{{base_url}}/auth/register/"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "username": "khach_baocao_02",
+      "email": "thinh01@example.com",
+      "password": "Strong312",
+      "first_name": "Thịnh",
+      "last_name": "Nguyễn",
+      "phone_number": "0901234347"
+    }
+examples: .resources/Đăng ký.resources/examples
+order: 278

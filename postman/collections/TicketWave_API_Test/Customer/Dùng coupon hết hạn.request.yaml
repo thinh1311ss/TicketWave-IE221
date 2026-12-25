@@ -1,0 +1,13 @@
+$kind: http-request
+url: "{{base_url}}/orders/"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "items": [
+        { "ticket_type": 1, "quantity": 1 }
+      ],
+      "coupon_code": "HETHAN25"
+    }
+order: 7465

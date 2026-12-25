@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.common.permissions import IsAdmin, IsOrganizer, IsOwnerOrAdmin
+from apps.common.permissions import IsAdmin, IsOrganizer, IsOwnerOrAdmin, is_admin_user
 from apps.events.api.serializers import EventFilterSerializer
 from apps.events.models import Event
 from apps.orders.models import Coupon, Order, OrderItem
@@ -73,15 +73,15 @@ from .serializers import (
 class CouponViewSet(RefreshHoldsMixin, viewsets.ModelViewSet):
     """Manage coupons as an administrator."""
 
-    queryset = Coupon.objects.all().order_by('-valid_from')
+    queryset = Coupon.objects.all().order_by('-valid_from', '-id')
     serializer_class = CouponSerializer
     permission_classes = [IsAdmin]
 
-    @transaction.atomic
     def update(self, request, *args, **kwargs):
-        # Free expired coupon holds before checking the limit.
+        # Free expired coupon holds outside the coupon update transaction.
         OrderService.release_expired()
-        return super().update(request, *args, **kwargs)
+        with transaction.atomic():
+            return super().update(request, *args, **kwargs)
 
 
 @extend_schema(tags=['Orders'])
@@ -112,12 +112,12 @@ class OrderViewSet(
             Order.objects
             .select_related('user', 'coupon')
             .prefetch_related('items__ticket_type__event')
-            .order_by('-created_at')
+            .order_by('-created_at', '-id')
         )
         user = self.request.user
         if not user.is_authenticated:
             return qs.none()
-        if user.role == User.Role.ADMIN:
+        if is_admin_user(user):
             return qs
         return qs.filter(user=user)
 
@@ -208,8 +208,8 @@ class RevenueStatsView(APIView):
         responses={200: RevenueStatSerializer(many=True)},
     )
     def get(self, request):
-        events_qs = Event.objects.all().order_by('-start_date')
-        if request.user.role != User.Role.ADMIN:
+        events_qs = Event.objects.all().order_by('-start_date', '-id')
+        if not is_admin_user(request.user):
             events_qs = events_qs.filter(organizer=request.user)
 
         filters = EventFilterSerializer(data=request.query_params.dict())
@@ -219,6 +219,8 @@ class RevenueStatsView(APIView):
             events_qs = events_qs.filter(pk=event_id)
 
         events = list(events_qs)
+        if not events:
+            return Response([], status=status.HTTP_200_OK)
         event_ids = [e.id for e in events]
 
         # Count each paid order once, even with multiple ticket types.

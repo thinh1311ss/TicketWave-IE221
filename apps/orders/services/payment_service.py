@@ -5,11 +5,11 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
 from apps.common.exceptions import BusinessError
+from apps.common.permissions import is_admin_user
 from apps.events.models import Event
 from apps.orders.models import Order
 from apps.orders.services.order_service import OrderService
 from apps.tickets.services.ticket_service import TicketService
-from apps.users.models import User
 
 
 class PaymentService:
@@ -21,17 +21,16 @@ class PaymentService:
         with transaction.atomic():
             # Recheck the order under the lock.
             order = Order.objects.select_for_update().get(pk=order.pk)
-            if order.user_id != user.id and user.role != User.Role.ADMIN:
+            if order.user_id != user.id and not is_admin_user(user):
                 raise PermissionDenied('You do not have permission to pay for this order.')
             if order.status != Order.Status.PENDING:
                 raise BusinessError('ORDER_NOT_PAYABLE')
 
             # All items in an order share one event.
-            event = Event.objects.select_for_update().filter(
-                ticket_types__order_items__order=order
-            ).first()
-            if event is None:
+            event_id = order.items.values_list('ticket_type__event_id', flat=True).first()
+            if event_id is None:
                 raise BusinessError('EMPTY_ORDER')
+            event = Event.objects.select_for_update().get(pk=event_id)
 
             now = timezone.now()
             if order.expires_at <= now:
