@@ -9,15 +9,19 @@ from apps.users.models import User
 from .serializers import RegisterSerializer, AdminUserSerializer, MeSerializer, LoginSerializer
 
 DEMO_EMAIL_DOMAIN = '@demo.ticketwave.invalid'
+FIXED_DEMO_EMAIL_DOMAIN = '@ticketwave.local'
 PROTECTED_DEMO_USERNAMES = frozenset({'tw_admin', 'tw_org01', 'tw_org02', 'tw_org03'})
+PROTECTED_FIXED_USERNAMES = frozenset({'admin', 'organizer'})
 
 
 def is_protected_demo_account(user):
     """Protect seeded Admin and Organizer demo accounts from API edits or deletion."""
-    return bool(
-        user
-        and user.username in PROTECTED_DEMO_USERNAMES
-        and (user.email or '').endswith(DEMO_EMAIL_DOMAIN)
+    if not user:
+        return False
+    email = user.email or ''
+    return (
+        (user.username in PROTECTED_DEMO_USERNAMES and email.endswith(DEMO_EMAIL_DOMAIN))
+        or (user.username in PROTECTED_FIXED_USERNAMES and email.endswith(FIXED_DEMO_EMAIL_DOMAIN))
     )
 
 
@@ -79,7 +83,7 @@ class RefreshView(TokenRefreshView):
     ),
     put=extend_schema(
         summary='Cập nhật toàn bộ hồ sơ cá nhân',
-        description='Cập nhật thông tin tài khoản hiện tại (không đổi được id, username, role). Bị chặn (403) với tài khoản Organizer/Admin mẫu dùng chung (tw_admin, tw_org*).',
+        description='Cập nhật thông tin tài khoản hiện tại (không đổi được id, username, role). Bị chặn (403) với tài khoản Organizer/Admin mẫu dùng chung (tw_admin, tw_org*, admin, organizer).',
     ),
     patch=extend_schema(
         summary='Cập nhật một phần hồ sơ cá nhân',
@@ -132,15 +136,15 @@ class MeView(generics.RetrieveUpdateAPIView):
     ),
     update=extend_schema(
         summary='Cập nhật toàn bộ người dùng',
-        description='Chỉ Admin. Bỏ qua trường password nếu không đổi mật khẩu. Bị chặn (403) với tài khoản Organizer/Admin mẫu (tw_admin, tw_org*).',
+        description='Chỉ Admin. Bỏ qua trường password nếu không đổi mật khẩu. Bị chặn (403) với tài khoản Organizer/Admin mẫu (tw_admin, tw_org*, admin, organizer).',
     ),
     partial_update=extend_schema(
         summary='Cập nhật một phần người dùng',
-        description='Chỉ Admin. Bỏ qua trường password nếu không đổi mật khẩu. Bị chặn (403) với tài khoản Organizer/Admin mẫu (tw_admin, tw_org*).',
+        description='Chỉ Admin. Bỏ qua trường password nếu không đổi mật khẩu. Bị chặn (403) với tài khoản Organizer/Admin mẫu (tw_admin, tw_org*, admin, organizer).',
     ),
     destroy=extend_schema(
         summary='Xóa người dùng',
-        description='Chỉ Admin. Trả 409 nếu tài khoản đang gắn với sự kiện hoặc đơn hàng. Bị chặn (403) với tài khoản Organizer/Admin mẫu (tw_admin, tw_org*).',
+        description='Chỉ Admin. Trả 409 nếu tài khoản đang gắn với sự kiện hoặc đơn hàng. Bị chặn (403) với tài khoản Organizer/Admin mẫu (tw_admin, tw_org*, admin, organizer).',
     ),
 )
 class UserViewSet(viewsets.ModelViewSet):

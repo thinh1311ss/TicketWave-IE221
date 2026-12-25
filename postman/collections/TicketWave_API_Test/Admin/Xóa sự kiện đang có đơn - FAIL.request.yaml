@@ -1,4 +1,4 @@
 $kind: http-request
-url: " {{base_url}}/events/1/"
+url: "{{base_url}}/events/1/"
 method: DELETE
 order: 4990

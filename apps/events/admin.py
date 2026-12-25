@@ -50,18 +50,26 @@ class TicketTypeForm(TicketQuantityForm):
         return data
 
 
+class EventAdminForm(forms.ModelForm):
+    def _post_clean(self):
+        # EventAdmin validates ticket types together with inline rows in TicketTypeInlineFormSet.
+        self.instance._validate_ticket_types_in_inline = True
+        super()._post_clean()
+
+
 class TicketTypeInlineFormSet(BaseInlineFormSet):
     def clean(self):
         super().clean()
-        if any(self.errors) or not self.instance.venue_id:
+        if any(self.errors):
             return
 
-        # Count all edits before checking capacity.
+        # Count all edits before checking publish requirement and capacity.
         quantities = {}
         if self.instance.pk:
             quantities = dict(self.instance.ticket_types.values_list('pk', 'total_quantity'))
 
         added = 0
+        added_count = 0
         for form in self.forms:
             data = form.cleaned_data
             if data.get('DELETE'):
@@ -72,8 +80,13 @@ class TicketTypeInlineFormSet(BaseInlineFormSet):
                 quantities[form.instance.pk] = data['total_quantity']
             elif form.has_changed():
                 added += data['total_quantity']
+                added_count += 1
 
-        validate_event_capacity(self.instance.venue, sum(quantities.values()) + added)
+        if self.instance.status == Event.Status.PUBLISHED and (len(quantities) + added_count) == 0:
+            raise forms.ValidationError('Cannot publish an event without ticket types.')
+
+        if self.instance.venue_id:
+            validate_event_capacity(self.instance.venue, sum(quantities.values()) + added)
 
 
 class TicketTypeInlines(admin.TabularInline):
@@ -102,6 +115,7 @@ class ArtistAdmin(admin.ModelAdmin):
 
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
+    form = EventAdminForm
     list_display = ('title', 'venue', 'organizer', 'start_date','sale_date','status')
     list_filter = ('status', 'venue', 'organizer')
     search_fields = ('title', 'venue__name')

@@ -124,3 +124,49 @@ class DemoAccountProtectionTests(TestCase):
             '/api/v1/auth/me/', {'first_name': 'Allowed'}, format='json'
         )
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
+
+    def test_fixed_admin_and_organizer_are_protected_but_fixed_customer_is_editable(self):
+        fixed_admin = User.objects.create_user(
+            username='admin',
+            email='admin@ticketwave.local',
+            password='StrongPassword!123',
+            role=User.Role.ADMIN,
+            is_staff=True,
+            is_superuser=True,
+        )
+        fixed_org = User.objects.create_user(
+            username='organizer',
+            email='organizer@ticketwave.local',
+            password='StrongPassword!123',
+            role=User.Role.ORGANIZER,
+        )
+        fixed_user = User.objects.create_user(
+            username='user',
+            email='user@ticketwave.local',
+            password='StrongPassword!123',
+            role=User.Role.CUSTOMER,
+        )
+
+        admin_client = self.client_for(self.real_admin)
+        for account in (fixed_admin, fixed_org):
+            with self.subTest(username=account.username):
+                self.assertEqual(
+                    self.client_for(account).patch('/api/v1/auth/me/', {'first_name': 'Hacked'}, format='json').status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )
+                self.assertEqual(
+                    admin_client.delete(f'/api/v1/users/{account.pk}/').status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )
+
+        self.assertEqual(
+            self.client_for(fixed_user).patch('/api/v1/auth/me/', {'first_name': 'Updated'}, format='json').status_code,
+            status.HTTP_200_OK,
+        )
+
+        fixed_org.email = 'other@example.com'
+        fixed_org.save(update_fields=['email'])
+        self.assertEqual(
+            self.client_for(fixed_org).patch('/api/v1/auth/me/', {'first_name': 'Allowed'}, format='json').status_code,
+            status.HTTP_200_OK,
+        )

@@ -78,13 +78,14 @@ class Event(models.Model):
                 raise ValidationError(
                     {'status': f'Cannot transition event status from {previous_status} to {self.status}.'}
                 )
-            if (
-                previous_status != self.Status.PUBLISHED
-                and self.status == self.Status.PUBLISHED
-                and self.start_date
-                and self.start_date <= timezone.now()
-            ):
-                raise ValidationError({'start_date': 'Published events must start in the future.'})
+            if previous_status != self.Status.PUBLISHED and self.status == self.Status.PUBLISHED:
+                if self.start_date and self.start_date <= timezone.now():
+                    raise ValidationError({'start_date': 'Published events must start in the future.'})
+                if (
+                    not getattr(self, '_validate_ticket_types_in_inline', False)
+                    and not self.ticket_types.exists()
+                ):
+                    raise ValidationError({'status': 'Cannot publish an event without ticket types.'})
         elif self.status == self.Status.PUBLISHED and self.start_date and self.start_date <= timezone.now():
             raise ValidationError({'start_date': 'Published events must start in the future.'})
 

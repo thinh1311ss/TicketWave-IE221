@@ -3,7 +3,8 @@ from datetime import timedelta
 from django.contrib import admin
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.test import RequestFactory, TestCase
+from django.test import Client, RequestFactory, TestCase
+from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -183,3 +184,78 @@ class EventsHardeningTests(TestCase):
         self.assertIn('results', res.data)
         self.assertEqual(res.data['count'], 1)
         self.assertEqual(res.data['results'][0]['id'], ev.pk)
+
+    def test_event_clean_and_admin_require_ticket_types_when_published(self):
+        now = timezone.now()
+        draft = Event.objects.create(
+            organizer=self.organizer,
+            venue=self.venue,
+            title='Draft Admin Event',
+            sale_date=now - timedelta(days=1),
+            start_date=now + timedelta(days=5),
+            status=Event.Status.DRAFT,
+        )
+        draft.status = Event.Status.PUBLISHED
+        with self.assertRaises(ValidationError) as ctx:
+            draft.full_clean()
+        self.assertIn('status', ctx.exception.message_dict)
+
+        draft.refresh_from_db()
+        admin_client = Client()
+        admin_client.force_login(self.superuser)
+        change_url = reverse('admin:events_event_change', args=[draft.pk])
+        base_payload = {
+            'organizer': self.organizer.pk,
+            'venue': self.venue.pk,
+            'title': draft.title,
+            'description': '',
+            'poster': '',
+            'sale_date_0': draft.sale_date.astimezone(timezone.get_current_timezone()).strftime('%Y-%m-%d'),
+            'sale_date_1': draft.sale_date.astimezone(timezone.get_current_timezone()).strftime('%H:%M:%S'),
+            'start_date_0': draft.start_date.astimezone(timezone.get_current_timezone()).strftime('%Y-%m-%d'),
+            'start_date_1': draft.start_date.astimezone(timezone.get_current_timezone()).strftime('%H:%M:%S'),
+            'status': Event.Status.PUBLISHED,
+            'ticket_types-TOTAL_FORMS': '1',
+            'ticket_types-INITIAL_FORMS': '0',
+            'ticket_types-MIN_NUM_FORMS': '0',
+            'ticket_types-MAX_NUM_FORMS': '1000',
+        }
+        blocked = admin_client.post(change_url, base_payload)
+        self.assertEqual(blocked.status_code, 200)
+        draft.refresh_from_db()
+        self.assertEqual(draft.status, Event.Status.DRAFT)
+        self.assertContains(blocked, 'Cannot publish an event without ticket types.')
+
+        with_inline = {
+            **base_payload,
+            'ticket_types-0-name': 'GA',
+            'ticket_types-0-price': '100000',
+            'ticket_types-0-total_quantity': '10',
+        }
+        allowed = admin_client.post(change_url, with_inline)
+        self.assertEqual(allowed.status_code, 302)
+        draft.refresh_from_db()
+        self.assertEqual(draft.status, Event.Status.PUBLISHED)
+        self.assertEqual(draft.ticket_types.count(), 1)
+
+        tt = draft.ticket_types.get()
+        delete_last = {
+            **base_payload,
+            'ticket_types-INITIAL_FORMS': '1',
+            'ticket_types-0-id': str(tt.pk),
+            'ticket_types-0-event': str(draft.pk),
+            'ticket_types-0-name': tt.name,
+            'ticket_types-0-price': str(int(tt.price)),
+            'ticket_types-0-total_quantity': str(tt.total_quantity),
+            'ticket_types-0-DELETE': 'on',
+        }
+        del_blocked = admin_client.post(change_url, delete_last)
+        self.assertEqual(del_blocked.status_code, 200)
+        self.assertEqual(draft.ticket_types.count(), 1)
+        self.assertContains(del_blocked, 'Cannot publish an event without ticket types.')
+
+        add_url = reverse('admin:events_event_add')
+        add_blocked = admin_client.post(add_url, {**base_payload, 'title': 'Empty Published'})
+        self.assertEqual(add_blocked.status_code, 200)
+        self.assertFalse(Event.objects.filter(title='Empty Published').exists())
+        self.assertContains(add_blocked, 'Cannot publish an event without ticket types.')

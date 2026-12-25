@@ -46,6 +46,7 @@ CUSTOMERS = [
     'Phạm Quang Huy', 'Đặng Ngọc Ánh', 'Bùi Tuấn Kiệt', 'Hồ Bảo Châu',
     'Đỗ Thành Đạt', 'Mai Thanh Tú',
 ]
+# Required fixed demo accounts for local course grading (do not use in production).
 FIXED_ACCOUNTS = [
     ('admin', 'Admin', 'TicketWave', 'admin@ticketwave.local', User.Role.ADMIN, '12345678'),
     ('organizer', 'Organizer', 'TicketWave', 'organizer@ticketwave.local', User.Role.ORGANIZER, '12345678'),
