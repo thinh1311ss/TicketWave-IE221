@@ -1,0 +1,15 @@
+$kind: http-request
+url: "{{base_url}}/auth/login/"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "username": "khach_baocao_01",
+      "password": "SaiMatKhau123"
+    }
+scripts:
+  - type: afterResponse
+    code: ""
+    language: text/javascript
+order: 3000

@@ -1,0 +1,7 @@
+$kind: http-request
+url: "{{base_url}}/events/?search=Giai&city=Hà Nội"
+method: GET
+queryParams:
+  search: Giai
+  city: Hà Nội
+order: 2000

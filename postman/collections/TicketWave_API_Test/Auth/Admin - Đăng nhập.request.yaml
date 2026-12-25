@@ -1,0 +1,19 @@
+$kind: http-request
+url: "{{base_url}}/auth/login/"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "username": "Admin",
+      "password": "12345678"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      if (pm.response.code === 200) {
+        const data = pm.response.json();
+        pm.environment.set("admin_token", data.access);
+      }
+    language: text/javascript
+order: 2000

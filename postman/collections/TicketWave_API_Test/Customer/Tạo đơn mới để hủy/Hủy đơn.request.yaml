@@ -1,0 +1,4 @@
+$kind: http-request
+url: "{{base_url}}/orders/{{cancel_order_id}}/cancel/"
+method: POST
+order: 2000

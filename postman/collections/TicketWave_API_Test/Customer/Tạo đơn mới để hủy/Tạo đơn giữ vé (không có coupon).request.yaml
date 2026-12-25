@@ -1,0 +1,22 @@
+$kind: http-request
+url: "{{base_url}}/orders/"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "items": [
+        { "ticket_type": 1, "quantity": 2 },
+        { "ticket_type": 3, "quantity": 1 }
+      ],
+      "coupon_code": "TEST10"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      if (pm.response.code === 201) {
+        const data = pm.response.json();
+        pm.environment.set("order_id", String(data.id));
+      }
+    language: text/javascript
+order: 1000

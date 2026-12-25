@@ -1,0 +1,14 @@
+$kind: http-request
+url: " {{base_url}}/auth/refresh/"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "refresh": "{{customer_refresh}}"
+    }
+auth:
+  type: inherit
+  credentials:
+    id: 7ed71752-0a72-48a3-bcd9-3671a1443ddd
+order: 5000

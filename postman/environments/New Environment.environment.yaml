@@ -1,0 +1,16 @@
+name: New Environment
+values:
+  - key: admin_token
+    value: ''
+  - key: customer_token
+    value: ''
+  - key: customer_refresh
+    value: ''
+  - key: order_id
+    value: ''
+  - key: ticket_code
+    value: ''
+  - key: cancel_order_id
+    value: ''
+  - key: venue_id
+    value: ''
